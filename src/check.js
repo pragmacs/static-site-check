@@ -100,6 +100,7 @@ function check({ root, siteUrl = '', ignore = [] }) {
       .replace(/<!--[\s\S]*?-->/g, '')
       .replace(/(<script\b[^>]*>)[\s\S]*?(<\/script>)/gi, '$1$2')
       .replace(/(<style\b[^>]*>)[\s\S]*?(<\/style>)/gi, '$1$2');
+    if (!/<(html|head|body)\b/i.test(html)) continue; // verification files and fragments are not pages
     const noindex = /noindex/i.test(meta(html, 'robots') || '');
     const head = (html.match(/<head\b[\s\S]*?<\/head>/i) || [html])[0];
 
@@ -149,6 +150,7 @@ function check({ root, siteUrl = '', ignore = [] }) {
       if (!raw0) continue;
       let raw = decode(raw0).trim();
       if (!raw || /^(#|mailto:|tel:|sms:|data:|javascript:|blob:)/i.test(raw)) continue;
+      let absolute = false;
       if (origin) {
         const m = raw.match(/^(?:https?:)?\/\/[^/?#]+/i);
         if (m) {
@@ -156,6 +158,7 @@ function check({ root, siteUrl = '', ignore = [] }) {
           const want = origin.replace(/^https?:/i, '');
           if (host.toLowerCase() !== want) continue;
           raw = raw.slice(m[0].length) || '/';
+          absolute = true;
         }
       }
       if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(raw)) continue;
@@ -164,7 +167,10 @@ function check({ root, siteUrl = '', ignore = [] }) {
       if (base && raw.startsWith('/')) {
         if (raw === base) raw = '/';
         else if (raw.startsWith(base + '/')) raw = raw.slice(base.length);
-        else add('warning', rel, 'Link outside the base path ' + base + ': ' + raw0);
+        else {
+          if (!absolute) add('warning', rel, 'Link outside the base path ' + base + ': ' + raw0);
+          continue;
+        }
       }
       const dir = url.endsWith('/') ? url : path.posix.dirname(url) + '/';
       const norm = path.posix.normalize(raw.startsWith('/') ? raw : path.posix.join(dir, raw));

@@ -106,3 +106,17 @@ test('link outside the base path warns', () => {
   assert.ok(check({ root: d, siteUrl: 'https://u.github.io/repo' }).findings.some((x) => x.msg.startsWith('Link outside the base path')));
   fs.rmSync(d, { recursive: true });
 });
+
+test('absolute link outside the base path is not an error', () => {
+  const d = tmpSite({ 'index.html': page('<a href="https://u.github.io/other/">o</a><a href="/about/">a</a>'), 'about/index.html': page('') });
+  const f = check({ root: d, siteUrl: 'https://u.github.io/repo' }).findings;
+  assert.ok(!f.some((x) => x.level === 'error'));
+  assert.strictEqual(f.filter((x) => x.msg.startsWith('Link outside')).length, 1);
+  fs.rmSync(d, { recursive: true });
+});
+
+test('verification file without html tags is skipped', () => {
+  const d = tmpSite({ 'google1234.html': 'google-site-verification: google1234.html', 'index.html': page('') });
+  assert.ok(!check({ root: d }).findings.some((x) => x.file === 'google1234.html'));
+  fs.rmSync(d, { recursive: true });
+});
