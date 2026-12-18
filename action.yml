@@ -1,0 +1,31 @@
+name: 'PRAGMACS Static Site Check'
+description: 'Checks a built static site (Astro, Hugo, Next export, plain HTML) for broken internal links and missing SEO and share-card basics.'
+author: 'PRAGMACS'
+branding:
+  icon: 'check-circle'
+  color: 'blue'
+inputs:
+  path:
+    description: 'Folder with the built site (where index.html lives).'
+    required: false
+    default: 'dist'
+  fail-on:
+    description: 'When to fail the step: error, warning or never.'
+    required: false
+    default: 'error'
+  site-url:
+    description: 'Public origin, for example https://example.com. Absolute links to it are checked as internal links.'
+    required: false
+    default: ''
+  ignore:
+    description: 'Newline-separated URL path prefixes to skip, for example /api/ or /404.'
+    required: false
+    default: ''
+outputs:
+  errors:
+    description: 'Number of errors found.'
+  warnings:
+    description: 'Number of warnings found.'
+runs:
+  using: 'node20'
+  main: 'src/index.js'
