@@ -21,7 +21,7 @@ const decode = (s) =>
     .replace(/&amp;/g, '&');
 
 // A tag, allowing ">" inside quoted attribute values.
-const tags = (html, name) => html.match(new RegExp('<' + name + '\\b(?:"[^"]*"|\'[^\']*\'|[^>"\'])*>', 'gi')) || [];
+const tags = (html, name) => html.match(new RegExp('<' + name + '(?=[\\s/>])(?:"[^"]*"|\'[^\']*\'|[^>"\'])*>', 'gi')) || [];
 
 // Attributes of one tag, read in order so a value never leaks into the next name.
 function attrs(tag) {
@@ -101,6 +101,8 @@ function check({ root, siteUrl = '', ignore = [] }) {
       .replace(/(<script\b[^>]*>)[\s\S]*?(<\/script>)/gi, '$1$2')
       .replace(/(<style\b[^>]*>)[\s\S]*?(<\/style>)/gi, '$1$2');
     if (!/<(html|head|body)\b/i.test(html)) continue; // verification files and fragments are not pages
+    const bare = !/<title[^>]*>\s*\S/i.test(html) && !/<(h1|a|img|p)[\s>]/i.test(html);
+    if (bare) continue; // title-less stubs (search-engine verification files) are not pages
     const noindex = /noindex/i.test(meta(html, 'robots') || '');
     const head = (html.match(/<head\b[\s\S]*?<\/head>/i) || [html])[0];
 

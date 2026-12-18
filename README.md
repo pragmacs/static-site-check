@@ -26,6 +26,8 @@ Findings show as annotations on the run and in the job summary. Outputs: `errors
 
 ## Limits
 
+Hosting-injected files such as `/_vercel/insights/script.js` or `/cdn-cgi/` links are not in the build folder: add their prefixes to `ignore`.
+
 `ignore` prefixes are matched against the path inside the build folder, after the base path is removed (`/api/`, not `/repo/api/`). Files with no `<html>`, `<head>` or `<body>` tag (search-engine verification files) are skipped. `<base href>` is not honoured. Point `path` at the site folder, not the repository root.
 
 A link to `/b/` is accepted when only `b.html` exists (some hosts serve it, some do not). `og:image` targets are not checked. If the site lives under a path (GitHub Pages project sites), put the full URL in `site-url` and that path is stripped before files are looked up.

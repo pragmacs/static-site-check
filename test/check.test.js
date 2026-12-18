@@ -120,3 +120,12 @@ test('verification file without html tags is skipped', () => {
   assert.ok(!check({ root: d }).findings.some((x) => x.file === 'google1234.html'));
   fs.rmSync(d, { recursive: true });
 });
+
+test('yandex-style verification file is skipped, custom elements are not tags', () => {
+  const d = tmpSite({
+    'yandex_abc.html': '<html><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body>Verification: abc123</body></html>',
+    'index.html': page('<video-js poster="p.png"></video-js><a-entity href="foo"></a-entity>'),
+  });
+  assert.deepStrictEqual(check({ root: d }).findings.filter((x) => x.level === 'error'), []);
+  fs.rmSync(d, { recursive: true });
+});
