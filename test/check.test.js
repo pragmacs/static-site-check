@@ -68,3 +68,41 @@ test('srcset and missing media are checked', () => {
   assert.ok(e[0].msg.includes('/b.png'));
   fs.rmSync(d, { recursive: true });
 });
+
+test('huge entity does not crash', () => {
+  const d = tmpSite({ 'index.html': page('<a href="/&#x110000;">a</a>').replace('<title>T', '<title>&#99999999;') });
+  assert.doesNotThrow(() => check({ root: d }));
+  fs.rmSync(d, { recursive: true });
+});
+
+test('srcset commas inside urls are kept', () => {
+  const d = tmpSite({ 'index.html': page('<img alt="" srcset="https://c.io/w_1,h_1/a.jpg 1x, /img/w_1,h_1/a.png 2x">'), 'img/w_1,h_1/a.png': 'x' });
+  assert.deepStrictEqual(check({ root: d }).findings.filter((f) => f.level === 'error'), []);
+  fs.rmSync(d, { recursive: true });
+});
+
+test('trailing slash link finds b.html', () => {
+  const d = tmpSite({ 'index.html': page('<a href="/b/">b</a>'), 'b.html': page('') });
+  assert.deepStrictEqual(check({ root: d }).findings.filter((f) => f.level === 'error'), []);
+  fs.rmSync(d, { recursive: true });
+});
+
+test('strings inside scripts are not read as tags', () => {
+  const d = tmpSite({ 'index.html': page("<script>document.write('<script src=\"/js/x.js\"><\\/script><meta name=\"robots\" content=\"noindex\">')</script>") });
+  const f = check({ root: d }).findings;
+  assert.ok(!f.some((x) => x.level === 'error'));
+  assert.ok(f.some((x) => x.msg === 'Missing canonical link'));
+  fs.rmSync(d, { recursive: true });
+});
+
+test('site-url without scheme still matches', () => {
+  const d = tmpSite({ 'index.html': page('<a href="https://example.com/missing">m</a>') });
+  assert.ok(check({ root: d, siteUrl: 'example.com' }).findings.some((x) => x.msg.includes('/missing')));
+  fs.rmSync(d, { recursive: true });
+});
+
+test('link outside the base path warns', () => {
+  const d = tmpSite({ 'index.html': page('<a href="/about/">a</a>'), 'about/index.html': page('') });
+  assert.ok(check({ root: d, siteUrl: 'https://u.github.io/repo' }).findings.some((x) => x.msg.startsWith('Link outside the base path')));
+  fs.rmSync(d, { recursive: true });
+});

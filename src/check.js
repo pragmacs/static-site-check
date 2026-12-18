@@ -12,10 +12,11 @@ function walk(dir, out = []) {
 }
 
 const NAMED = { quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '\u2019', lsquo: '\u2018', rdquo: '\u201d', ldquo: '\u201c', ndash: '\u2013', mdash: '\u2014', hellip: '\u2026', copy: '\u00a9' };
+const cp = (m, n) => (n <= 0x10ffff ? String.fromCodePoint(n) : m);
 const decode = (s) =>
   s
-    .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => cp(m, parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (m, d) => cp(m, parseInt(d, 10)))
     .replace(/&([a-z]+);/gi, (m, n) => (NAMED[n.toLowerCase()] !== undefined ? NAMED[n.toLowerCase()] : m))
     .replace(/&amp;/g, '&');
 
@@ -58,11 +59,12 @@ function resolves(root, urlPath) {
   }
   const full = path.join(root, p);
   if (full !== root && !full.startsWith(root + path.sep)) return false;
-  return [full, full + '.html', path.join(full, 'index.html')].some((c) => fs.existsSync(c) && fs.statSync(c).isFile());
+  return [full, full.replace(/[\\/]+$/, '') + '.html', path.join(full, 'index.html'), path.join(full, 'index.htm')].some((c) => fs.existsSync(c) && fs.statSync(c).isFile());
 }
 
 function parseSite(siteUrl) {
   if (!siteUrl) return { origin: '', base: '' };
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(siteUrl)) siteUrl = 'https://' + siteUrl;
   try {
     const u = new URL(siteUrl);
     return { origin: u.origin.toLowerCase(), base: u.pathname.replace(/\/+$/, '') };
@@ -93,7 +95,11 @@ function check({ root, siteUrl = '', ignore = [] }) {
     const rel = path.relative(root, file);
     const url = '/' + rel.split(path.sep).join('/').replace(/(^|\/)index\.html?$/i, '$1').replace(/\.html?$/i, '');
     if (skip(url)) continue;
-    const html = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    const html = fs
+      .readFileSync(file, 'utf8')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/(<script\b[^>]*>)[\s\S]*?(<\/script>)/gi, '$1$2')
+      .replace(/(<style\b[^>]*>)[\s\S]*?(<\/style>)/gi, '$1$2');
     const noindex = /noindex/i.test(meta(html, 'robots') || '');
     const head = (html.match(/<head\b[\s\S]*?<\/head>/i) || [html])[0];
 
@@ -127,7 +133,7 @@ function check({ root, siteUrl = '', ignore = [] }) {
     for (const t of tags(body, 'img')) if (attr(t, 'alt') === null) add('warning', rel, 'img without alt: ' + (attr(t, 'src') || '').slice(0, 80));
 
     const refs = [];
-    const srcset = (v) => v && v.split(',').forEach((c) => refs.push(c.trim().split(/\s+/)[0]));
+    const srcset = (v) => v && v.trim().split(/,\s+|(?<=\s\d+(?:\.\d+)?[wx]),/).forEach((c) => refs.push(c.trim().split(/\s+/)[0]));
     for (const t of tags(body, 'a')) refs.push(attr(t, 'href'));
     for (const n of ['img', 'source', 'video', 'audio', 'iframe', 'track', 'embed']) {
       for (const t of tags(body, n)) {
@@ -158,6 +164,7 @@ function check({ root, siteUrl = '', ignore = [] }) {
       if (base && raw.startsWith('/')) {
         if (raw === base) raw = '/';
         else if (raw.startsWith(base + '/')) raw = raw.slice(base.length);
+        else add('warning', rel, 'Link outside the base path ' + base + ': ' + raw0);
       }
       const dir = url.endsWith('/') ? url : path.posix.dirname(url) + '/';
       const norm = path.posix.normalize(raw.startsWith('/') ? raw : path.posix.join(dir, raw));
