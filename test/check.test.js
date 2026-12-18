@@ -30,3 +30,41 @@ test('absolute links to site-url count as internal', () => {
 test('missing folder is an error', () => {
   assert.strictEqual(check({ root: '/nonexistent-x' }).findings[0].level, 'error');
 });
+
+const fs = require('fs');
+const os = require('os');
+function tmpSite(files) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ssc-'));
+  for (const [n, c] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(d, n)), { recursive: true });
+    fs.writeFileSync(path.join(d, n), c);
+  }
+  return d;
+}
+const page = (b) => '<!doctype html><html lang="en"><head><title>T</title></head><body><h1>x</h1>' + b + '</body></html>';
+
+test('base path from site-url is stripped', () => {
+  const d = tmpSite({ 'index.html': page('<a href="/repo/about/">a</a>'), 'about/index.html': page('') });
+  assert.ok(!check({ root: d, siteUrl: 'https://u.github.io/repo/' }).findings.some((f) => f.level === 'error'));
+  fs.rmSync(d, { recursive: true });
+});
+
+test('a look-alike host is not internal', () => {
+  const d = tmpSite({ 'index.html': page('<a href="https://e.com.evil.net/x">a</a>') });
+  assert.ok(!check({ root: d, siteUrl: 'https://e.com' }).findings.some((f) => f.level === 'error'));
+  fs.rmSync(d, { recursive: true });
+});
+
+test('comments and attribute lookalikes are ignored', () => {
+  const d = tmpSite({ 'index.html': page('<!-- <a href="/old"> --><a title="see href=zz" href="/">h</a><img alt="" src="/i.png">'), 'i.png': 'x' });
+  assert.deepStrictEqual(check({ root: d }).findings.filter((f) => f.level === 'error'), []);
+  fs.rmSync(d, { recursive: true });
+});
+
+test('srcset and missing media are checked', () => {
+  const d = tmpSite({ 'index.html': page('<img alt="" src="/a.png" srcset="/a.png 1x, /b.png 2x">'), 'a.png': 'x' });
+  const e = check({ root: d }).findings.filter((f) => f.level === 'error');
+  assert.strictEqual(e.length, 1);
+  assert.ok(e[0].msg.includes('/b.png'));
+  fs.rmSync(d, { recursive: true });
+});

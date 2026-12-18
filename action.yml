@@ -14,7 +14,7 @@ inputs:
     required: false
     default: 'error'
   site-url:
-    description: 'Public origin, for example https://example.com. Absolute links to it are checked as internal links.'
+    description: 'Public URL, for example https://example.com or https://user.github.io/repo. Links to it are checked as internal, and its path is treated as the base path.'
     required: false
     default: ''
   ignore:
@@ -27,5 +27,5 @@ outputs:
   warnings:
     description: 'Number of warnings found.'
 runs:
-  using: 'node20'
+  using: 'node24'
   main: 'src/index.js'

@@ -11,20 +11,39 @@ function walk(dir, out = []) {
   return out;
 }
 
-const ATTR_VALUE = /\s(NAME)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
-function attr(tag, name) {
-  const m = tag.match(new RegExp(ATTR_VALUE.source.replace('NAME', name), 'i'));
-  if (!m) return null;
-  return m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4];
-}
-const tags = (html, name) => html.match(new RegExp('<' + name + '\\b[^>]*>', 'gi')) || [];
+const NAMED = { quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '\u2019', lsquo: '\u2018', rdquo: '\u201d', ldquo: '\u201c', ndash: '\u2013', mdash: '\u2014', hellip: '\u2026', copy: '\u00a9' };
 const decode = (s) =>
-  s.replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, String.fromCharCode(39)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  s
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&([a-z]+);/gi, (m, n) => (NAMED[n.toLowerCase()] !== undefined ? NAMED[n.toLowerCase()] : m))
+    .replace(/&amp;/g, '&');
+
+// A tag, allowing ">" inside quoted attribute values.
+const tags = (html, name) => html.match(new RegExp('<' + name + '\\b(?:"[^"]*"|\'[^\']*\'|[^>"\'])*>', 'gi')) || [];
+
+// Attributes of one tag, read in order so a value never leaks into the next name.
+function attrs(tag) {
+  const out = {};
+  const inner = tag.replace(/^<[^\s>/]+/, '').replace(/\/?>$/, '');
+  const re = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let m;
+  while ((m = re.exec(inner))) {
+    const k = m[1].toLowerCase();
+    if (!(k in out)) out[k] = m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4] !== undefined ? m[4] : '';
+  }
+  return out;
+}
+const attr = (tag, name) => {
+  const a = attrs(tag);
+  return name in a ? a[name] : null;
+};
 
 function meta(html, key) {
   for (const t of tags(html, 'meta')) {
-    const k = attr(t, 'name') || attr(t, 'property');
-    if (k && k.toLowerCase() === key) return decode(attr(t, 'content') || '').trim();
+    const a = attrs(t);
+    const k = a.name || a.property;
+    if (k && k.toLowerCase() === key) return decode(a.content || '').trim();
   }
   return null;
 }
@@ -42,6 +61,16 @@ function resolves(root, urlPath) {
   return [full, full + '.html', path.join(full, 'index.html')].some((c) => fs.existsSync(c) && fs.statSync(c).isFile());
 }
 
+function parseSite(siteUrl) {
+  if (!siteUrl) return { origin: '', base: '' };
+  try {
+    const u = new URL(siteUrl);
+    return { origin: u.origin.toLowerCase(), base: u.pathname.replace(/\/+$/, '') };
+  } catch (e) {
+    return { origin: siteUrl.replace(/\/+$/, '').toLowerCase(), base: '' };
+  }
+}
+
 function check({ root, siteUrl = '', ignore = [] }) {
   root = path.resolve(root);
   const findings = [];
@@ -51,9 +80,9 @@ function check({ root, siteUrl = '', ignore = [] }) {
     return { findings, pages: 0 };
   }
   const files = walk(root);
-  const pages = files.filter((f) => f.endsWith('.html'));
+  const pages = files.filter((f) => /\.html?$/i.test(f));
   if (!pages.length) add('error', '', 'No .html files in ' + root);
-  const origin = siteUrl.replace(/\/+$/, '');
+  const { origin, base } = parseSite(siteUrl);
   const skip = (u) => ignore.some((i) => u.startsWith(i));
   const titles = new Map();
 
@@ -62,12 +91,13 @@ function check({ root, siteUrl = '', ignore = [] }) {
 
   for (const file of pages) {
     const rel = path.relative(root, file);
-    const url = '/' + rel.split(path.sep).join('/').replace(/index\.html$/, '').replace(/\.html$/, '');
+    const url = '/' + rel.split(path.sep).join('/').replace(/(^|\/)index\.html?$/i, '$1').replace(/\.html?$/i, '');
     if (skip(url)) continue;
-    const html = fs.readFileSync(file, 'utf8');
+    const html = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
     const noindex = /noindex/i.test(meta(html, 'robots') || '');
+    const head = (html.match(/<head\b[\s\S]*?<\/head>/i) || [html])[0];
 
-    const tm = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const tm = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const title = decode(tm ? tm[1] : '').trim();
     if (!title) add('error', rel, 'Missing title');
     else {
@@ -80,7 +110,8 @@ function check({ root, siteUrl = '', ignore = [] }) {
     const desc = meta(html, 'description');
     if (!desc) add('warning', rel, 'Missing meta description');
     else if (desc.length < 50 || desc.length > 170) add('warning', rel, 'Meta description is ' + desc.length + ' characters (aim for 50 to 170)');
-    if (!/<html\b[^>]*\slang\s*=/i.test(html)) add('warning', rel, 'html element has no lang attribute');
+    const htmlTag = tags(html, 'html')[0];
+    if (!htmlTag || attr(htmlTag, 'lang') === null) add('warning', rel, 'html element has no lang attribute');
     if (!meta(html, 'viewport')) add('warning', rel, 'Missing viewport meta tag');
 
     if (!noindex) {
@@ -96,21 +127,40 @@ function check({ root, siteUrl = '', ignore = [] }) {
     for (const t of tags(body, 'img')) if (attr(t, 'alt') === null) add('warning', rel, 'img without alt: ' + (attr(t, 'src') || '').slice(0, 80));
 
     const refs = [];
+    const srcset = (v) => v && v.split(',').forEach((c) => refs.push(c.trim().split(/\s+/)[0]));
     for (const t of tags(body, 'a')) refs.push(attr(t, 'href'));
-    for (const t of tags(body, 'img')) refs.push(attr(t, 'src'));
-    for (const t of tags(html, 'link')) if (/stylesheet|icon|manifest/i.test(attr(t, 'rel') || '')) refs.push(attr(t, 'href'));
+    for (const n of ['img', 'source', 'video', 'audio', 'iframe', 'track', 'embed']) {
+      for (const t of tags(body, n)) {
+        refs.push(attr(t, 'src'));
+        srcset(attr(t, 'srcset'));
+        if (n === 'video') refs.push(attr(t, 'poster'));
+      }
+    }
+    for (const t of tags(html, 'link')) if (/stylesheet|icon|manifest|preload|modulepreload/i.test(attr(t, 'rel') || '')) refs.push(attr(t, 'href'));
     for (const t of tags(html, 'script')) refs.push(attr(t, 'src'));
     const seen = new Set();
     for (const raw0 of refs) {
       if (!raw0) continue;
       let raw = decode(raw0).trim();
       if (!raw || /^(#|mailto:|tel:|sms:|data:|javascript:|blob:)/i.test(raw)) continue;
-      if (origin && raw.startsWith(origin)) raw = raw.slice(origin.length) || '/';
+      if (origin) {
+        const m = raw.match(/^(?:https?:)?\/\/[^/?#]+/i);
+        if (m) {
+          const host = m[0].replace(/^https?:/i, '');
+          const want = origin.replace(/^https?:/i, '');
+          if (host.toLowerCase() !== want) continue;
+          raw = raw.slice(m[0].length) || '/';
+        }
+      }
       if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(raw)) continue;
       raw = raw.split('#')[0].split('?')[0];
       if (!raw) continue;
-      const base = url.endsWith('/') ? url : path.posix.dirname(url) + '/';
-      const norm = path.posix.normalize(raw.startsWith('/') ? raw : path.posix.join(base, raw));
+      if (base && raw.startsWith('/')) {
+        if (raw === base) raw = '/';
+        else if (raw.startsWith(base + '/')) raw = raw.slice(base.length);
+      }
+      const dir = url.endsWith('/') ? url : path.posix.dirname(url) + '/';
+      const norm = path.posix.normalize(raw.startsWith('/') ? raw : path.posix.join(dir, raw));
       if (seen.has(norm) || skip(norm)) continue;
       seen.add(norm);
       if (!resolves(root, norm)) add('error', rel, 'Broken internal link: ' + raw0);
