@@ -1,5 +1,5 @@
 name: 'PRAGMACS Static Site Check'
-description: 'Checks a built static site (Astro, Hugo, Next export, plain HTML) for broken internal links and missing SEO and share-card basics.'
+description: 'Checks a built static site for broken internal links and missing SEO and share-card tags.'
 author: 'PRAGMACS'
 branding:
   icon: 'check-circle'
